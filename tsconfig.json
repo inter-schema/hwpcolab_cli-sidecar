@@ -17,7 +17,7 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./third_party/rhwp/rhwp-studio/src/*"],
-      "@wasm/*": ["./resources/claw-hwp/scripts/vendor/rhwp/*"]
+      "@wasm/*": ["./resources/kordoc/scripts/vendor/rhwp/*"]
     }
   },
   "include": [

@@ -4,7 +4,7 @@ pub mod hwpx_package;
 pub mod state;
 
 use commands::attachment::*;
-use commands::claw_bridge::*;
+use commands::kordoc_bridge::*;
 use commands::document::*;
 use commands::fonts::*;
 
@@ -28,6 +28,7 @@ pub fn run() {
             sync_writing_memory_file,
             execute_agent_cli_command,
             execute_skill_command,
+            sync_agent_context_file,
             read_attachment_bytes,
         ])
         .run(tauri::generate_context!())

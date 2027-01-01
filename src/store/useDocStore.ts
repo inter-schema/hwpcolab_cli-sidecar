@@ -7,6 +7,12 @@ import { ExcludedRegion } from "../types/privacy";
 import { OpTranslator } from "../core/opTranslator";
 import { buildTablesMetaForHwpx, mapInspectedTables } from "../core/hwpxTableIndex";
 import { ParsedAttachment } from "../core/multiFileParser";
+import {
+  ATTACHMENTS_CONTEXT_FILE_NAME,
+  SKILLS_NOTICE_FILE_NAME,
+  buildAttachmentsContext,
+  buildSkillsNoticeFile,
+} from "../services/documentSkills";
 import { PrivacySessionMasker } from "../core/privacyMasker";
 import { maskHwpxPackageBytes, unmaskHwpxPackageBytes } from "../core/hwpxPiiBridge";
 import { mapSelectionFromHopContext } from "../core/hitTestSelection";
@@ -483,8 +489,63 @@ export const useDocStore = create<DocState>((set, get) => ({
     const trimmed = command.trim();
     const usedPreset = preset || get().activeCliPreset;
     await get().syncHopToStaging();
-    const { stagingPath, isHwpx, selection, excludedRegions, autoMaskPii, sessionMasker } = get();
+    const { stagingPath, isHwpx, selection, excludedRegions, autoMaskPii, sessionMasker, attachments } = get();
     const memoryPath = await get().syncWritingMemoryFileToDisk(autoMaskPii);
+
+    // 형식·확장자와 무관한 문서 스킬 안내 + 첨부 컨텍스트 파일을 외부 에이전트 CLI에 전달한다.
+    let skillsNoticePath = "";
+    let attachmentsContextPath = "";
+    const attachedFiles = [
+      ...(stagingPath
+        ? [
+            {
+              fileName: stagingPath.split(/[\\/]/).pop() || stagingPath,
+              kind: isHwpx ? "hwpx" : "hwp",
+              filePath: stagingPath,
+            },
+          ]
+        : []),
+      ...attachments.map((a) => ({ fileName: a.fileName, kind: a.kind, filePath: a.filePath })),
+    ];
+    if (attachedFiles.length > 0) {
+      try {
+        const noticeText = buildSkillsNoticeFile(attachedFiles);
+        const noticeContent =
+          autoMaskPii || excludedRegions.length > 0
+            ? sessionMasker.maskTextForPrompt(noticeText, excludedRegions, autoMaskPii)
+            : noticeText;
+        skillsNoticePath = await invoke<string>("sync_agent_context_file", {
+          fileName: SKILLS_NOTICE_FILE_NAME,
+          content: noticeContent,
+        });
+      } catch (ctxErr) {
+        console.warn("[DocStore] Failed to sync skills notice file:", ctxErr);
+        skillsNoticePath = "";
+      }
+    }
+    if (attachments.length > 0) {
+      try {
+        const contextText = buildAttachmentsContext(
+          attachments.map((a) => ({
+            fileName: a.fileName,
+            kind: a.kind,
+            filePath: a.filePath,
+            markdownSummary: a.markdownSummary,
+          }))
+        );
+        const contextContent =
+          autoMaskPii || excludedRegions.length > 0
+            ? sessionMasker.maskTextForPrompt(contextText, excludedRegions, autoMaskPii)
+            : contextText;
+        attachmentsContextPath = await invoke<string>("sync_agent_context_file", {
+          fileName: ATTACHMENTS_CONTEXT_FILE_NAME,
+          content: contextContent,
+        });
+      } catch (ctxErr) {
+        console.warn("[DocStore] Failed to sync attachments context file:", ctxErr);
+        attachmentsContextPath = "";
+      }
+    }
 
     set({ cliRunning: true });
     let effectiveStagingPath = stagingPath || "";
@@ -544,6 +605,8 @@ export const useDocStore = create<DocState>((set, get) => ({
         stagingPath: effectiveStagingPath,
         writingMemoryPath: memoryPath || "",
         selectionJson: selectionPayload ? JSON.stringify(selectionPayload) : "",
+        skillsNoticePath,
+        attachmentsContextPath,
       });
 
       // If CLI modified the masked staging copy, restore PII tokens & revert any excluded-cell edits
