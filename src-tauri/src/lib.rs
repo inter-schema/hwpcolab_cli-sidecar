@@ -4,9 +4,9 @@ pub mod hwpx_package;
 pub mod state;
 
 use commands::attachment::*;
-use commands::kordoc_bridge::*;
 use commands::document::*;
 use commands::fonts::*;
+use commands::kordoc_bridge::*;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

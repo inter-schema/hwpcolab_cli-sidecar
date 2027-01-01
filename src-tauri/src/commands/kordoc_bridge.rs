@@ -251,7 +251,8 @@ fn sanitize_context_file_name(file_name: &str) -> Option<String> {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         .collect();
-    if safe.is_empty() || safe.starts_with('.') || safe.contains("..") || safe.as_str() != file_name {
+    if safe.is_empty() || safe.starts_with('.') || safe.contains("..") || safe.as_str() != file_name
+    {
         return None;
     }
     Some(safe)
