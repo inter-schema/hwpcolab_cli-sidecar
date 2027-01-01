@@ -15,7 +15,11 @@ HOP-Claw 워크스페이스의 내장 에이전트 CLI 터미널(Claude Code, Ge
 - `$HWP_ORIGINAL_PATH`: 원본 문서 경로.
 - `$HWP_WRITING_MEMORY_PATH`: 현재 활성화된 **작성 메모리(Writing Memory)** 및 PII 보호 컨텍스트 마크다운 파일 경로.
 - `$HWP_SELECTION_JSON`: 에디터에서 사용자가 선택한 영역(표 셀 범위 또는 본문 단락 범위)의 JSON 메타데이터.
-- `$HWP_SKILLS_DIR`: 스킬 루트 디렉터리 (`/resources/skills`).
+- `$HWP_SKILLS_DIR`: 스킬 루트 디렉터리 (`resources/skills`).
+- `$HWP_SKILLS_NOTICE_PATH`: 문서나 파일을 첨부할 때 자동 생성되는 **문서 스킬 안내** 파일. 첨부 형식과 무관하게 사용 가능한 스킬(`hwp-document-editor`, `reference-extractor`, `docx`, `pptx`, `xlsx`)과 각 `SKILL.md` 경로를 나열합니다.
+- `$HWP_ATTACHMENTS_CONTEXT_PATH`: 첨부 파일별로 미리 파싱된 텍스트·표 컨텍스트 파일.
+
+> **엔진**: `hwp-cli`는 `resources/kordoc/scripts`의 Kordoc 어댑터(`kordoc_extract.cjs`, `kordoc_edit.cjs`)를 호출합니다. 텍스트·셀 편집은 Kordoc 네이티브 패치로, 병합·테두리·배경·너비·이미지·중첩 표 등 세밀한 연산은 유지된 OWPML 호환 모듈로 처리됩니다.
 
 > **중요**: `$HWP_STAGING_PATH` 파일을 수정하면 HOP-Claw 에디터가 파일 변경을 즉시 감지하여 **`rhwp-studio` 시각적 문서 비교(Diff) 엔진**을 활성화합니다. 사용자는 변경 전/후 문단 및 표 셀을 비교한 뒤 **[수락]** 또는 **[반려]**할 수 있습니다.
 
@@ -48,7 +52,7 @@ hwp-cli lint-ops --ops '[{"type":"set_cell_text","tableIndex":0,"row":1,"col":1,
 ```
 
 ### 2.4 문서 편집 적용 (`edit`)
-고수준 통합 편집 연산(`set_cell_text`, `insert_nested_table`, `set_paragraph_text`, `replace_body_text`, `append_paragraph`) 또는 `hwpx-edit.js` 네이티브 연산을 스테이징 문서에 적용합니다.
+고수준 통합 편집 연산(`set_cell_text`, `insert_nested_table`, `set_paragraph_text`, `replace_body_text`, `append_paragraph`)을 Kordoc 어댑터(`kordoc_edit.cjs`)로 스테이징 문서에 적용합니다.
 ```bash
 # 표 셀 텍스트 수정 + 문단 추가
 hwp-cli edit --ops '[

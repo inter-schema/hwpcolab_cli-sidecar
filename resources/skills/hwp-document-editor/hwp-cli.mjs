@@ -16,10 +16,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
-const CLAW_SCRIPTS_DIR = path.resolve(WORKSPACE_ROOT, "resources/claw-hwp/scripts");
-const FFLATE_PATH = path.resolve(CLAW_SCRIPTS_DIR, "vendor/fflate/index.mjs");
-const SECURITY_GUARD_PATH = path.resolve(CLAW_SCRIPTS_DIR, "security-guard.mjs");
-const RHWP_VENDOR_DIR = path.resolve(CLAW_SCRIPTS_DIR, "vendor/rhwp");
+const KORDOC_SCRIPTS_DIR = path.resolve(WORKSPACE_ROOT, "resources/kordoc/scripts");
+const FFLATE_PATH = path.resolve(KORDOC_SCRIPTS_DIR, "vendor/fflate/index.mjs");
+const SECURITY_GUARD_PATH = path.resolve(KORDOC_SCRIPTS_DIR, "security-guard.mjs");
+const RHWP_VENDOR_DIR = path.resolve(KORDOC_SCRIPTS_DIR, "vendor/rhwp");
+const KORDOC_EXTRACT = path.join(KORDOC_SCRIPTS_DIR, "kordoc_extract.cjs");
+const KORDOC_EDIT = path.join(KORDOC_SCRIPTS_DIR, "kordoc_edit.cjs");
 
 const securityGuardPromise = import(pathToFileURL(SECURITY_GUARD_PATH).href);
 
@@ -277,121 +279,94 @@ export function lintOperations(ops, tablesMeta = [], isHwpx = true, policyContex
 }
 
 /**
- * Translate high-level unified ops to hwpx-edit.js or cell-patch.js native format.
+ * Translate high-level unified ops to the Kordoc edit adapter payload
+ * ({ path, output, operations: [{ type, ... }] }).
+ * Kordoc applies common text/cell edits natively and delegates granular
+ * table/layout ops to the retained OWPML compatibility module.
  */
 export function translateOpsToEnginePayload(filePath, isHwpx, ops, tablesMeta = []) {
-  if (isHwpx) {
-    const hwpxOps = ops.map((item) => {
-      const kind = item.type || item.op;
-      switch (kind) {
-        case "set_cell_text":
-        case "cell_ByCoord":
-          return {
-            op: "cell_ByCoord",
-            table: Number(item.tableIndex ?? item.table ?? 0),
-            row: Number(item.row ?? 0),
-            col: Number(item.col ?? 0),
-            text: String(item.text ?? ""),
-            ...(item.charShape ? { charShape: item.charShape } : {}),
-            ...(item.align ? { align: item.align } : {}),
-          };
-        case "insert_nested_table":
-          return {
-            op: "insert_nested_table",
-            table: Number(item.tableIndex ?? item.table ?? 0),
-            row: Number(item.row ?? 0),
-            col: Number(item.col ?? 0),
-            rows: Number(item.rows ?? 2),
-            cols: Number(item.cols ?? 2),
-            widthMode: item.widthMode || "fit_cell",
-            ...(item.cells ? { cells: item.cells } : {}),
-          };
-        case "set_paragraph_text":
-        case "paragraph":
-          return {
-            op: "paragraph",
-            index: Number(item.paraIndex ?? item.index ?? 0),
-            text: String(item.text ?? ""),
-          };
-        case "replace_body_text":
-        case "replace_text":
-          return {
-            op: "replace_text",
-            find: String(item.find ?? ""),
-            replace: String(item.replace ?? ""),
-          };
-        case "append_paragraph":
-        case "insert_paragraph":
-          return {
-            op: "insert_paragraph",
-            afterIndex: typeof item.afterParaIndex === "number" ? item.afterParaIndex : (typeof item.afterIndex === "number" ? item.afterIndex : -1),
-            text: String(item.text ?? ""),
-          };
-        case "set_char_shape":
-        case "char_shape":
-          return {
-            op: "char_shape",
-            target: item.target,
-            ...item.props,
-            ...item,
-          };
-        case "set_para_shape":
-        case "para_shape":
-          return {
-            op: "para_shape",
-            target: item.target,
-            ...item.props,
-            ...item,
-          };
-        default:
-          return item;
-      }
-    });
-    return {
-      isHwpx: true,
-      payload: {
-        file: filePath,
-        operations: hwpxOps,
-      },
-    };
-  } else {
-    const patches = [];
-    const textReplacements = [];
-    for (const item of ops) {
-      const kind = item.type || item.op;
-      if (kind === "set_cell_text" || kind === "cell_ByCoord") {
-        const tIdx = Number(item.tableIndex ?? item.table ?? 0);
-        const row = Number(item.row ?? 0);
-        const col = Number(item.col ?? 0);
-        const tbl = tablesMeta.find((t) => t.tableIndex === tIdx) || tablesMeta[tIdx];
-        const matchedCell = tbl?.cells?.find((c) => c.row === row && c.col === col);
-        patches.push({
-          cell_index: matchedCell ? matchedCell.idx : row * (tbl?.colCount || 1) + col,
-          expected_old: matchedCell?.text || "",
+  const operations = [];
+  for (const item of ops) {
+    const kind = item.type || item.op;
+    switch (kind) {
+      case "set_cell_text":
+      case "cell_ByCoord":
+      case "cell":
+        operations.push({
+          type: "set_cell_text",
+          table: Number(item.tableIndex ?? item.table ?? 0),
+          row: Number(item.row ?? 0),
+          col: Number(item.col ?? 0),
+          text: String(item.text ?? ""),
+          ...(item.fit ? { fit: true } : {}),
+        });
+        break;
+      case "insert_nested_table":
+        operations.push({
+          type: "insert_nested_table",
+          table: Number(item.tableIndex ?? item.table ?? 0),
+          row: Number(item.row ?? 0),
+          col: Number(item.col ?? 0),
+          rows: Number(item.rows ?? 2),
+          cols: Number(item.cols ?? 2),
+          widthMode: item.widthMode || "fit_cell",
+          ...(item.cells ? { cells: item.cells } : {}),
+        });
+        break;
+      case "set_paragraph_text":
+      case "paragraph":
+        operations.push({
+          type: "set_paragraph_text",
+          index: Number(item.paraIndex ?? item.index ?? 0),
           text: String(item.text ?? ""),
         });
-      } else if (kind === "replace_body_text" || kind === "replace_text") {
-        textReplacements.push({
+        break;
+      case "replace_body_text":
+      case "replace_text":
+        operations.push({
+          type: "replace_text",
           find: String(item.find ?? ""),
           replace: String(item.replace ?? ""),
         });
-      } else if (kind === "set_paragraph_text" && item.oldTextForHwp) {
-        textReplacements.push({
-          find: String(item.oldTextForHwp),
-          replace: String(item.text ?? ""),
+        break;
+      case "append_paragraph":
+      case "insert_paragraph":
+        operations.push({
+          type: "append_paragraph",
+          text: String(item.text ?? ""),
+          ...(item.align ? { align: item.align } : {}),
         });
-      }
+        break;
+      case "set_para_shape":
+      case "para_shape":
+        operations.push({
+          type: "apply_paragraph_style",
+          index: Number(item.target?.index ?? item.index ?? 0),
+          ...item.props,
+          ...item,
+        });
+        break;
+      case "set_char_shape":
+      case "char_shape":
+        operations.push({
+          type: "apply_text_style",
+          target: item.target,
+          ...item.props,
+          ...item,
+        });
+        break;
+      default:
+        operations.push(item);
     }
-    return {
-      isHwpx: false,
-      payload: {
-        file: filePath,
-        output: filePath,
-        patches,
-        text_replacements: textReplacements,
-      },
-    };
   }
+  return {
+    isHwpx,
+    payload: {
+      path: filePath,
+      output: filePath,
+      operations,
+    },
+  };
 }
 
 /**
@@ -471,8 +446,7 @@ async function runLayoutCheck(filePath) {
  * Korean Official Document (행정안전부 공문서 규격) audit & auto-formatting.
  */
 async function runOfficialFormat(filePath, applyChanges = false) {
-  const extractScript = path.join(CLAW_SCRIPTS_DIR, "extract_text.js");
-  const res = await runNodeScript(extractScript, ["--format", "text", filePath]);
+  const res = await runNodeScript(KORDOC_EXTRACT, ["--format", "text", filePath]);
   if (res.code !== 0) {
     throw new Error(`문서 분석 실패: ${res.stderr}`);
   }
@@ -502,8 +476,8 @@ async function runOfficialFormat(filePath, applyChanges = false) {
 
     if (isHwpx && applyChanges) {
       ops.push({
-        op: "para_shape",
-        target: { type: "paragraph", index: idx },
+        type: "apply_paragraph_style",
+        index: idx,
         lineSpacing: 160,
       });
     }
@@ -511,8 +485,11 @@ async function runOfficialFormat(filePath, applyChanges = false) {
 
   let appliedResult = null;
   if (applyChanges && isHwpx && ops.length > 0) {
-    const editScript = path.join(CLAW_SCRIPTS_DIR, "hwpx-edit.js");
-    const editRes = await runNodeScript(editScript, [], JSON.stringify({ file: filePath, operations: ops }));
+    const editRes = await runNodeScript(
+      KORDOC_EDIT,
+      ["--is-hwpx"],
+      JSON.stringify({ path: filePath, output: filePath, operations: ops })
+    );
     try {
       appliedResult = JSON.parse(editRes.stdout.trim());
     } catch {
@@ -582,6 +559,7 @@ async function main() {
   hwp-cli nested-table [file] --table <idx> --row <r> --col <c> [--rows 2] [--cols 2]
   hwp-cli official-format [file] [--apply]
   hwp-cli create --output <file.hwpx> [--title <제목>]
+  (엔진: Kordoc 어댑터 resources/kordoc/scripts/kordoc_extract.cjs · kordoc_edit.cjs)
   hwp-cli unpack <file.hwpx> <outDir>
   hwp-cli pack <inDir> <outFile.hwpx>
   hwp-cli validate <file.hwpx>`);
@@ -596,13 +574,13 @@ async function main() {
         const tables = await parseHwpxTablesHierarchy(fs.readFileSync(targetFile));
         console.log(JSON.stringify({ file: targetFile, format: "hwpx", tableCount: tables.length, tables }, null, 2));
       } else {
-        const res = await runNodeScript(path.join(CLAW_SCRIPTS_DIR, "extract_text.js"), [
+        const res = await runNodeScript(KORDOC_EXTRACT, [
           "--inspect",
           "--with-cell-text",
           targetFile,
         ]);
         if (res.code !== 0) {
-          throw new Error(res.stderr || "extract_text failed");
+          throw new Error(res.stderr || "kordoc_extract failed");
         }
         const parsed = JSON.parse(res.stdout);
         console.log(JSON.stringify({ file: targetFile, format: "hwp", tables: parsed.tables || [] }, null, 2));
@@ -614,9 +592,9 @@ async function main() {
       : isHwpx
         ? ["--inspect", targetFile]
         : ["--inspect", "--with-cell-text", targetFile];
-    const res = await runNodeScript(path.join(CLAW_SCRIPTS_DIR, "extract_text.js"), extractArgs);
+    const res = await runNodeScript(KORDOC_EXTRACT, extractArgs);
     if (res.code !== 0) {
-      throw new Error(res.stderr || "extract_text failed");
+      throw new Error(res.stderr || "kordoc_extract failed");
     }
     if (!flags.markdown && isHwpx) {
       const parsed = JSON.parse(res.stdout);
@@ -677,10 +655,9 @@ async function main() {
     }
 
     const translated = translateOpsToEnginePayload(targetFile, isHwpx, opsArray, tablesMeta);
-    const scriptName = isHwpx ? "hwpx-edit.js" : "cell-patch.js";
     const execRes = await runNodeScript(
-      path.join(CLAW_SCRIPTS_DIR, scriptName),
-      [],
+      KORDOC_EDIT,
+      [isHwpx ? "--is-hwpx" : "--is-hwp"],
       JSON.stringify(translated.payload)
     );
     let engineOut = null;
@@ -729,10 +706,11 @@ async function main() {
     const cols = Number(flags.cols ?? 2);
 
     const payload = {
-      file: targetFile,
+      path: targetFile,
+      output: targetFile,
       operations: [
         {
-          op: "insert_nested_table",
+          type: "insert_nested_table",
           table: tableIndex,
           row,
           col,
@@ -743,11 +721,7 @@ async function main() {
       ],
     };
 
-    const execRes = await runNodeScript(
-      path.join(CLAW_SCRIPTS_DIR, "hwpx-edit.js"),
-      [],
-      JSON.stringify(payload)
-    );
+    const execRes = await runNodeScript(KORDOC_EDIT, ["--is-hwpx"], JSON.stringify(payload));
     let engineOut = null;
     try {
       engineOut = JSON.parse(execRes.stdout.trim());
@@ -796,7 +770,24 @@ async function main() {
           ],
         };
     spec.output = outPath;
-    const res = await runNodeScript(path.join(CLAW_SCRIPTS_DIR, "create.js"), [], JSON.stringify(spec));
+    const createOps = [{ type: "setup_document", page_size: "a4", orientation: "portrait", margin_mm: 20 }];
+    for (const section of Array.isArray(spec.sections) ? spec.sections : []) {
+      if (!section || !section.text) continue;
+      if (section.type === "table") {
+        createOps.push({
+          type: "append_table",
+          headers: Array.isArray(section.headers) ? section.headers : undefined,
+          rows: Array.isArray(section.rows) ? section.rows : [],
+        });
+      } else {
+        createOps.push({ type: "append_paragraph", text: String(section.text) });
+      }
+    }
+    const res = await runNodeScript(
+      KORDOC_EDIT,
+      [isHwpx ? "--is-hwpx" : "--is-hwp"],
+      JSON.stringify({ path: outPath, output: outPath, operations: createOps })
+    );
     if (res.code !== 0) {
       throw new Error(res.stderr || res.stdout);
     }
@@ -805,7 +796,7 @@ async function main() {
   }
 
   if (subcommand === "unpack" || subcommand === "pack" || subcommand === "validate") {
-    const pyScript = path.join(CLAW_SCRIPTS_DIR, `${subcommand}.py`);
+    const pyScript = path.join(KORDOC_SCRIPTS_DIR, `${subcommand}.py`);
     const pyArgs = positional.slice(1);
     const res = await runPythonScript(pyScript, pyArgs);
     if (res.code !== 0) {

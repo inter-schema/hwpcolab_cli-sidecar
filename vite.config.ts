@@ -50,10 +50,11 @@ function runNodeScript(scriptPath: string, args: string[]): Promise<{ stdout: st
 
 function runNodeScriptWithStdin(
   scriptPath: string,
-  stdinText: string
+  stdinText: string,
+  extraArgs: string[] = []
 ): Promise<{ ok: boolean; stdout_json: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn('node', [scriptPath], {
+    const child = spawn('node', [scriptPath, ...extraArgs], {
       cwd: __dirname,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -85,6 +86,8 @@ function runAgentShellCommand(params: {
   stagingPath?: string;
   writingMemoryPath?: string;
   selectionJson?: string;
+  skillsNoticePath?: string;
+  attachmentsContextPath?: string;
 }): Promise<{
   ok: boolean;
   exitCode: number;
@@ -99,7 +102,8 @@ function runAgentShellCommand(params: {
   const beforeMtime =
     stagingPath && fs.existsSync(stagingPath) ? Math.floor(fs.statSync(stagingPath).mtimeMs) : 0;
 
-  const skillBinDir = path.resolve(__dirname, 'resources/skills/bin');
+  const skillsRoot = path.resolve(__dirname, 'resources/skills');
+  const skillBinDir = path.join(skillsRoot, 'bin');
   for (const binName of ['hwp-cli', 'ref-extract']) {
     const binPath = path.join(skillBinDir, binName);
     try {
@@ -119,6 +123,11 @@ function runAgentShellCommand(params: {
   if (params.selectionJson) {
     env.HWP_SELECTION_JSON = String(params.selectionJson);
   }
+  env.HWP_SKILLS_DIR = skillsRoot;
+  env.HWP_SKILLS_NOTICE_PATH = params.skillsNoticePath ? String(params.skillsNoticePath) : '';
+  env.HWP_ATTACHMENTS_CONTEXT_PATH = params.attachmentsContextPath
+    ? String(params.attachmentsContextPath)
+    : '';
 
   return new Promise((resolve) => {
     const child = spawn('sh', ['-c', params.command], {
@@ -210,6 +219,7 @@ function runStructuredSkillCommand(params: {
   if (stagingPath) env.HWP_STAGING_PATH = stagingPath;
   if (params.writingMemoryPath) env.HWP_WRITING_MEMORY_PATH = String(params.writingMemoryPath);
   if (params.selectionJson) env.HWP_SELECTION_JSON = String(params.selectionJson);
+  env.HWP_SKILLS_DIR = path.resolve(__dirname, 'resources/skills');
 
   const safeArgs = Array.isArray(params.args) ? params.args.map((a) => String(a)) : [];
 
@@ -454,6 +464,24 @@ function hopClawBridgePlugin(): Plugin {
                 return;
               }
 
+              case 'sync_agent_context_file': {
+                const rawName = String(args.fileName || 'context.md');
+                const safeName = rawName.replace(/[^A-Za-z0-9._-]/g, '');
+                if (
+                  !safeName ||
+                  safeName !== rawName ||
+                  safeName.startsWith('.') ||
+                  safeName.includes('..')
+                ) {
+                  sendJson(400, { ok: false, error: `Invalid context file name: ${rawName}` });
+                  return;
+                }
+                const ctxPath = path.join(stagingDir, safeName);
+                fs.writeFileSync(ctxPath, String(args.content ?? ''), 'utf-8');
+                sendJson(200, { ok: true, result: ctxPath });
+                return;
+              }
+
               case 'sync_writing_memory_file': {
                 const content = String(args.content ?? '');
                 const isMasked = Boolean(args.masked);
@@ -468,10 +496,14 @@ function hopClawBridgePlugin(): Plugin {
 
               case 'inspect_document': {
                 const filePath = resolveRequestedPath(String(args.filePath || args.file_path || ''));
-                const script = path.resolve(__dirname, 'resources/claw-hwp/scripts/extract_text.js');
-                const { stdout, stderr, code } = await runNodeScript(script, [filePath, '--inspect']);
+                const script = path.resolve(__dirname, 'resources/kordoc/scripts/kordoc_extract.cjs');
+                const { stdout, stderr, code } = await runNodeScript(script, [
+                  '--inspect',
+                  '--with-cell-text',
+                  filePath,
+                ]);
                 if (code !== 0) {
-                  sendJson(500, { ok: false, error: stderr || `extract_text --inspect exited with ${code}` });
+                  sendJson(500, { ok: false, error: stderr || `kordoc_extract --inspect exited with ${code}` });
                   return;
                 }
                 const parsed = JSON.parse(stdout);
@@ -481,10 +513,10 @@ function hopClawBridgePlugin(): Plugin {
 
               case 'extract_markdown': {
                 const filePath = resolveRequestedPath(String(args.filePath || args.file_path || ''));
-                const script = path.resolve(__dirname, 'resources/claw-hwp/scripts/extract_text.js');
-                const { stdout, stderr, code } = await runNodeScript(script, [filePath, '--format', 'markdown']);
+                const script = path.resolve(__dirname, 'resources/kordoc/scripts/kordoc_extract.cjs');
+                const { stdout, stderr, code } = await runNodeScript(script, ['--format', 'markdown', filePath]);
                 if (code !== 0) {
-                  sendJson(500, { ok: false, error: stderr || `extract_text --format markdown exited with ${code}` });
+                  sendJson(500, { ok: false, error: stderr || `kordoc_extract --format markdown exited with ${code}` });
                   return;
                 }
                 sendJson(200, { ok: true, result: stdout });
@@ -494,13 +526,10 @@ function hopClawBridgePlugin(): Plugin {
               case 'execute_claw_ops': {
                 const isHwpx = Boolean(args.isHwpx ?? args.is_hwpx ?? true);
                 const payloadJson = String(args.payloadJson ?? args.payload_json ?? '{}');
-                const script = path.resolve(
-                  __dirname,
-                  isHwpx
-                    ? 'resources/claw-hwp/scripts/hwpx-edit.js'
-                    : 'resources/claw-hwp/scripts/create.js'
-                );
-                const execRes = await runNodeScriptWithStdin(script, payloadJson);
+                const script = path.resolve(__dirname, 'resources/kordoc/scripts/kordoc_edit.cjs');
+                const execRes = await runNodeScriptWithStdin(script, payloadJson, [
+                  isHwpx ? '--is-hwpx' : '--is-hwp',
+                ]);
                 let parsedStdout: unknown = { status: execRes.ok ? 'success' : 'error', raw_stdout: execRes.stdout_json };
                 try {
                   if (execRes.stdout_json) {
@@ -525,6 +554,8 @@ function hopClawBridgePlugin(): Plugin {
                   stagingPath: args.stagingPath,
                   writingMemoryPath: args.writingMemoryPath,
                   selectionJson: args.selectionJson,
+                  skillsNoticePath: args.skillsNoticePath,
+                  attachmentsContextPath: args.attachmentsContextPath,
                 });
                 sendJson(200, { ok: true, result: execRes });
                 return;
@@ -569,7 +600,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'third_party/rhwp/rhwp-studio/src'),
-      '@wasm': path.resolve(__dirname, 'resources/claw-hwp/scripts/vendor/rhwp'),
+      '@wasm': path.resolve(__dirname, 'resources/kordoc/scripts/vendor/rhwp'),
     },
   },
   define: {

@@ -12,7 +12,7 @@ license: GPL-3.0-or-later
 
 - **스프레드시트 (`.xlsx`, `.xls`, `.csv`)**: 모든 시트(Sheet)의 행·열 데이터를 마크다운 표 및 2차원 배열 JSON으로 추출합니다.
 - **워드 문서 (`.docx`)**: `word/document.xml`을 안전하게 압축 해제하여 문단과 표를 순서대로 추출합니다.
-- **한글 문서 (`.hwp`, `.hwpx`)**: `claw-hwp` 추출 엔진과 연동하여 본문 및 표 구조를 추출합니다.
+- **한글 문서 (`.hwp`, `.hwpx`)**: Kordoc 추출 엔진(`resources/kordoc/scripts/kordoc_extract.cjs`)과 연동하여 본문 및 표 구조를 추출합니다. PowerPoint(`.pptx`)도 같은 Kordoc 엔진으로 추출할 수 있습니다.
 - **텍스트/데이터 (`.txt`, `.md`, `.json`)**: UTF-8 원문 및 구조화 데이터를 추출합니다.
 - **Zip-Bomb 방어**: 압축 해제 시 총 용량 100MB, 엔트리 수 2,500개, 압축률 120배 한도를 강제하여 악성 압축 파일로부터 런타임을 보호합니다.
 

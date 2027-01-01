@@ -9,7 +9,7 @@ import { PrivacySessionMasker } from "../core/privacyMasker";
 import { maskHwpxPackageBytes, unmaskHwpxPackageBytes } from "../core/hwpxPiiBridge";
 
 const WORKSPACE_ROOT = process.cwd();
-const HWPX_EDIT_SCRIPT = path.resolve(WORKSPACE_ROOT, "resources/claw-hwp/scripts/hwpx-edit.js");
+const HWPX_EDIT_SCRIPT = path.resolve(WORKSPACE_ROOT, "resources/kordoc/scripts/hwpx_xml_ops.mjs");
 const REF_EXTRACT_SCRIPT = path.resolve(
   WORKSPACE_ROOT,
   "resources/skills/reference-extractor/ref-extract.mjs"
@@ -97,7 +97,7 @@ describe("Security Boundaries: ZIP Guard, Engine Policy Guard, Argument-Array Sk
     });
   });
 
-  describe("2. Engine-Level Policy Guard inside hwpx-edit.js", () => {
+  describe("2. Engine-Level Policy Guard inside hwpx_xml_ops.mjs (compatibility module)", () => {
     it("blocks setup_document on existing HWPX and preserves original file bytes untouched", () => {
       const targetPath = path.join(tmpDir, "existing_doc.hwpx");
       const originalBytes = buildSyntheticHwpxWithTable("항목", "금액", "본문");
@@ -117,7 +117,7 @@ describe("Security Boundaries: ZIP Guard, Engine Policy Guard, Argument-Array Sk
       expect(Buffer.compare(fs.readFileSync(targetPath), Buffer.from(originalBytes))).toBe(0);
     });
 
-    it("blocks editing an excluded cell (G2) directly at hwpx-edit.js engine level", () => {
+    it("blocks editing an excluded cell (G2) directly at hwpx_xml_ops.mjs engine level", () => {
       const targetPath = path.join(tmpDir, "excluded_cell.hwpx");
       const originalBytes = buildSyntheticHwpxWithTable("기밀 셀", "공개 셀", "본문");
       fs.writeFileSync(targetPath, originalBytes);

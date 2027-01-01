@@ -6,7 +6,7 @@ export interface ParsedAttachment {
   id: string;
   fileName: string;
   filePath: string;
-  kind: "excel" | "docx" | "pdf" | "hwp" | "image" | "text";
+  kind: "excel" | "docx" | "pptx" | "pdf" | "hwp" | "image" | "text" | "unknown";
   markdownSummary: string;
   structuredData?: any;
 }
@@ -280,7 +280,7 @@ export async function parseLocalAttachment(filePath: string, fileBytes: Uint8Arr
     }
   }
 
-  // 3. 다른 HWP / HWPX 파일 -> claw-hwp extract_text.js로 마크다운 + 표 구조 추출
+  // 3. 다른 HWP / HWPX 파일 -> Kordoc(kordoc_extract.cjs)으로 마크다운 + 표 구조 추출
   if (["hwp", "hwpx"].includes(ext)) {
     try {
       const md = await runtimeInvoke<string>("extract_markdown", { filePath });
@@ -303,6 +303,32 @@ export async function parseLocalAttachment(filePath: string, fileBytes: Uint8Arr
         filePath,
         kind: "hwp",
         markdownSummary: `[HWP 파싱 실패: ${e?.message || e}]`,
+      };
+    }
+  }
+
+  // 3-1. PowerPoint (.pptx) -> Kordoc(kordoc_extract.cjs) 마크다운 추출
+  if (ext === "pptx") {
+    try {
+      assertZipExpansionWithinLimits(fileBytes, {
+        maxEntryBytes: MAX_XLSX_ENTRY_BYTES,
+        maxTotalBytes: MAX_XLSX_TOTAL_BYTES,
+      });
+      const md = await runtimeInvoke<string>("extract_markdown", { filePath });
+      return {
+        id: crypto.randomUUID(),
+        fileName,
+        filePath,
+        kind: "pptx",
+        markdownSummary: md || "[빈 PPTX 문서]",
+      };
+    } catch (e: any) {
+      return {
+        id: crypto.randomUUID(),
+        fileName,
+        filePath,
+        kind: "pptx",
+        markdownSummary: `[PPTX 파싱 실패: ${e?.message || e}]`,
       };
     }
   }
@@ -358,12 +384,37 @@ export async function parseLocalAttachment(filePath: string, fileBytes: Uint8Arr
     };
   }
 
-  // 6. 이미지 (.png, .jpg, .jpeg)
+  // 6. 이미지 (.png, .jpg, .jpeg, .webp, .gif, .bmp, .svg)
+  if (["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"].includes(ext)) {
+    return {
+      id: crypto.randomUUID(),
+      fileName,
+      filePath,
+      kind: "image",
+      markdownSummary: `[로컬 이미지 파일 첨부됨: ${filePath} — insert_image 또는 place_seal의 path/source 인자로 직접 사용 가능]`,
+    };
+  }
+
+  // 7. 그 밖의 형식: 파일은 첨부 목록에 남기고, Kordoc 엔진이 읽을 수 있으면 텍스트를 추출한다.
+  try {
+    const md = await runtimeInvoke<string>("extract_markdown", { filePath });
+    if (md && md.trim().length > 0) {
+      return {
+        id: crypto.randomUUID(),
+        fileName,
+        filePath,
+        kind: "unknown",
+        markdownSummary: md,
+      };
+    }
+  } catch {
+    // Kordoc이 지원하지 않는 형식 — 아래 안내 문구로 떨어진다.
+  }
   return {
     id: crypto.randomUUID(),
     fileName,
     filePath,
-    kind: "image",
-    markdownSummary: `[로컬 이미지 파일 첨부됨: ${filePath} — insert_image 또는 place_seal의 path/source 인자로 직접 사용 가능]`,
+    kind: "unknown",
+    markdownSummary: `[알 수 없는 형식의 파일이 첨부됨: ${filePath}. 원문이 필요하면 해당 경로의 파일을 직접 열어 확인하십시오.]`,
   };
 }

@@ -54,8 +54,7 @@ globalThis.fetch = async (url, opts) => {
     } else if (cmd === "read_file_bytes") {
       result = Array.from(fs.readFileSync(body.filePath));
     } else if (cmd === "execute_claw_ops") {
-      const scriptName = body.isHwpx ? "hwpx-edit.js" : "create.js";
-      const scriptPath = path.resolve(rootDir, "resources/claw-hwp/scripts", scriptName);
+      const scriptPath = path.resolve(rootDir, "resources/kordoc/scripts/kordoc_edit.cjs");
       const child = spawn("node", [scriptPath], { stdio: ["pipe", "pipe", "pipe"] });
       const outChunks = [];
       const errChunks = [];
@@ -134,7 +133,7 @@ async function testEngineAndLayoutInspector() {
 
   const payload = OpTranslator.toEnginePayload(tempPath, false, ops, tablesMeta, false);
 
-  const scriptPath = path.resolve(rootDir, "resources/claw-hwp/scripts/create.js");
+  const scriptPath = path.resolve(rootDir, "resources/kordoc/scripts/kordoc_edit.cjs");
   const child = spawn("node", [scriptPath], { stdio: ["pipe", "pipe", "pipe"] });
   const outChunks = [];
   child.stdout.on("data", (d) => outChunks.push(Buffer.from(d)));
@@ -145,7 +144,7 @@ async function testEngineAndLayoutInspector() {
   const parsed = JSON.parse(stdoutStr);
 
   record(
-    "create.js executes ops with success and preserves CFB integrity",
+    "Kordoc edit adapter executes .hwp ops with success and preserves CFB integrity",
     exitCode === 0 && parsed.status === "success" && parsed.bytes_written > 0,
     `Status: ${parsed.status}, bytes_written: ${parsed.bytes_written}, mode: ${parsed.mode}`
   );

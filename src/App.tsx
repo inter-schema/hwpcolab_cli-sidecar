@@ -70,21 +70,13 @@ export const App: React.FC = () => {
         const lower = filePath.toLowerCase();
         if (lower.endsWith(".hwp") || lower.endsWith(".hwpx")) {
           await openDocument(filePath);
-        } else if (
-          lower.endsWith(".xlsx") ||
-          lower.endsWith(".xls") ||
-          lower.endsWith(".csv") ||
-          lower.endsWith(".pdf") ||
-          lower.endsWith(".docx") ||
-          lower.endsWith(".png") ||
-          lower.endsWith(".jpg") ||
-          lower.endsWith(".jpeg") ||
-          lower.endsWith(".webp")
-        ) {
+        } else {
+          // 형식·확장자와 무관하게 모든 첨부 파일을 등록한다 (문서 스킬 안내는 첨부 시 자동 전달).
           try {
             const rawBytes = await invoke<number[]>("read_attachment_bytes", { filePath });
             const fileName = filePath.split(/[\\/]/).pop() || "attachment";
-            const parsed = await parseLocalAttachment(fileName, new Uint8Array(rawBytes));
+            const parsed = await parseLocalAttachment(filePath, new Uint8Array(rawBytes));
+            parsed.fileName = fileName;
             addAttachment(parsed);
           } catch (err) {
             console.error("Dropped attachment load error:", err);
@@ -154,7 +146,7 @@ export const App: React.FC = () => {
               여기에 파일을 놓아 열기
             </p>
             <p className="text-xs text-[var(--hc-muted)] mt-1">
-              HWP / HWPX 문서는 캔버스에서 즉시 열리고, 엑셀·워드·PDF·이미지는 참고 첨부 자료로 등록됩니다.
+              HWP / HWPX 문서는 캔버스에서 즉시 열리고, 그 밖의 모든 파일은 형식과 관계없이 참고 첨부 자료로 등록됩니다.
             </p>
           </div>
         </div>

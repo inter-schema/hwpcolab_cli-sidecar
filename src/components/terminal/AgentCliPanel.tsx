@@ -75,6 +75,17 @@ const GUIDE_COMMANDS: Array<{ label: string; command: string }> = [
     label: "참고자료(XLSX/DOCX/HWP) 마크다운 추출",
     command: `ref-extract samples/demo_budget_ref.xlsx --format markdown`,
   },
+  {
+    label: "첨부 시 자동 제공되는 문서 스킬 안내·첨부 컨텍스트 보기",
+    command: `cat "$HWP_SKILLS_NOTICE_PATH" && cat "$HWP_ATTACHMENTS_CONTEXT_PATH"`,
+  },
+];
+
+/** 문서 스킬 안내·첨부 컨텍스트용 환경 변수 (첨부 파일 형식과 무관하게 항상 안내된다). */
+const ATTACHMENT_SKILL_ENV_VARS: Array<{ name: string; hint: string }> = [
+  { name: "$HWP_SKILLS_NOTICE_PATH", hint: "첨부 시 자동 생성되는 문서 스킬 안내 파일 (hwp-document-editor·reference-extractor·docx·pptx·xlsx)" },
+  { name: "$HWP_ATTACHMENTS_CONTEXT_PATH", hint: "첨부 파일별로 파싱된 텍스트·표 컨텍스트 파일" },
+  { name: "$HWP_SKILLS_DIR", hint: "스킬 루트 디렉터리 (resources/skills)" },
 ];
 
 export const AgentCliPanel: React.FC = () => {
@@ -244,7 +255,7 @@ export const AgentCliPanel: React.FC = () => {
     if (isTauriRuntime()) {
       try {
         const picked = await invoke<string | null>("pick_local_file", {
-          extensions: ["hwp", "hwpx", "docx", "xlsx", "xls", "csv", "pdf", "md", "txt"],
+          extensions: ["hwp", "hwpx", "docx", "pptx", "xlsx", "xls", "csv", "pdf", "md", "txt"],
         });
         if (picked) {
           const baseName = picked.split(/[\\/]/).pop() || picked;
@@ -343,7 +354,7 @@ export const AgentCliPanel: React.FC = () => {
       <input
         ref={refFileInputRef}
         type="file"
-        accept=".hwp,.hwpx,.docx,.xlsx,.xls,.csv,.pdf,.md,.txt"
+        accept=".hwp,.hwpx,.docx,.pptx,.xlsx,.xls,.csv,.pdf,.md,.txt"
         className="hidden"
         onChange={handleWebReferenceFileChange}
       />
@@ -653,6 +664,17 @@ export const AgentCliPanel: React.FC = () => {
             </div>
           </div>
 
+          {/* 형식 무관 첨부 스킬 안내 환경 변수 */}
+          <div className="flex flex-col gap-0.5 font-mono text-[10.5px] text-[var(--hc-muted)]">
+            {ATTACHMENT_SKILL_ENV_VARS.map((envVar) => (
+              <div key={envVar.name} className="flex items-center gap-1.5 truncate" title={envVar.hint}>
+                <span className="text-[var(--hc-code)] font-semibold shrink-0">{envVar.name}</span>
+                <span className="opacity-45" aria-hidden="true">·</span>
+                <span className="truncate">{envVar.hint}</span>
+              </div>
+            ))}
+          </div>
+
           {/* Built-in hwp-cli Skill One-Click Actions (argument-array execution, no shell interpolation) */}
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
@@ -758,6 +780,16 @@ export const AgentCliPanel: React.FC = () => {
                 <span className="font-mono text-[var(--hc-code)]">codex</span>) 또는 내장 스킬(
                 <span className="font-mono text-[var(--hc-code)]">hwp-cli</span>,{" "}
                 <span className="font-mono text-[var(--hc-code)]">ref-extract</span>)을 실행할 수 있습니다.
+              </p>
+              <p className="text-[11.5px] leading-relaxed text-[var(--hc-muted)]">
+                문서를 열거나 파일을 첨부하면 형식·확장자와 관계없이{" "}
+                <span className="font-mono text-[var(--hc-code)]">hwp-document-editor</span>,{" "}
+                <span className="font-mono text-[var(--hc-code)]">reference-extractor</span>,{" "}
+                <span className="font-mono text-[var(--hc-code)]">docx</span>,{" "}
+                <span className="font-mono text-[var(--hc-code)]">pptx</span>,{" "}
+                <span className="font-mono text-[var(--hc-code)]">xlsx</span> 스킬의 존재와 SKILL.md
+                경로가 <span className="font-mono text-[var(--hc-code)]">$HWP_SKILLS_NOTICE_PATH</span>{" "}
+                파일로 전달됩니다(스킬 본문은 필요할 때만 읽음).
               </p>
             </div>
 

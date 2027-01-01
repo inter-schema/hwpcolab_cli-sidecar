@@ -15,8 +15,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
-const CLAW_SCRIPTS_DIR = path.resolve(WORKSPACE_ROOT, "resources/claw-hwp/scripts");
-const FFLATE_PATH = path.resolve(CLAW_SCRIPTS_DIR, "vendor/fflate/index.mjs");
+const KORDOC_SCRIPTS_DIR = path.resolve(WORKSPACE_ROOT, "resources/kordoc/scripts");
+const FFLATE_PATH = path.resolve(KORDOC_SCRIPTS_DIR, "vendor/fflate/index.mjs");
 
 import {
   MAX_ZIP_COMPRESSED_BYTES,
@@ -25,7 +25,7 @@ import {
   MAX_ZIP_ENTRIES,
   MAX_ZIP_COMPRESSION_RATIO,
   safeUnzipHwpxBytes,
-} from "../../claw-hwp/scripts/security-guard.mjs";
+} from "../../kordoc/scripts/security-guard.mjs";
 
 export {
   MAX_ZIP_COMPRESSED_BYTES,
@@ -170,8 +170,8 @@ async function extractSpreadsheetFile(filePath) {
 
 function extractHwpOrHwpxFile(filePath) {
   return new Promise((resolvePromise, rejectPromise) => {
-    const extractScript = path.join(CLAW_SCRIPTS_DIR, "extract_text.js");
-    const child = spawn("node", [extractScript, filePath, "--json"], {
+    const extractScript = path.join(KORDOC_SCRIPTS_DIR, "kordoc_extract.cjs");
+    const child = spawn(process.execPath, [extractScript, "--json", filePath], {
       cwd: WORKSPACE_ROOT,
       stdio: ["ignore", "pipe", "pipe"],
     });
